@@ -148,13 +148,14 @@ claude mcp add foremka-cad -- uvx --from git+https://github.com/Eszetael/foremka
 orca bot tools add "uv --directory $PWD run --frozen foremka-cad-mcp" --name foremka-cad
 ```
 
-## Narzędzia lokalne (13)
+## Narzędzia lokalne (14)
 
 | Narzędzie | Do czego |
 |---|---|
 | `foremka_connection` | Diagnoza połączenia, wersji, projektu i katalogu narzędzi (bez tokenu). |
-| `foremka_launch` | Start programu i oczekiwanie na edytor; opcjonalnie otwarcie pliku. |
-| `foremka_shutdown` | Zamknięcie tylko Foremki uruchomionej przez ten serwer. |
+| `foremka_launch` | Start programu i oczekiwanie na edytor; opcjonalnie otwarcie pliku; domyślnie zamyka ekran startowy i dodaje przełączniki przeciw throttlingowi. |
+| `foremka_shutdown` | Zamknięcie tylko Foremki uruchomionej przez ten serwer; `force` najpierw odrzuca zmiany przez `Plik > Nowy`, potem czyści SIGTERM (stan okna zachowany). |
+| `foremka_camera` | Dopasowanie modelu (z marginesem), widoki standardowe i zoom; zoom/margines wymagają opcjonalnego portu DevTools. |
 | `foremka_open_file` | Otwarcie `.fmk` albo import STEP/IGES przez panel „Wstaw model”. |
 | `foremka_inspect_fmk` | Offline odczyt `.fmk`: operacje, bryły, parametry, blob, SHA-256. |
 | `foremka_checkpoint` | Kopia `.fmk` z etykietą, SHA-256 i przycinaniem starej historii. |
@@ -227,6 +228,9 @@ foremka-cad-mcp fmk mesh <plik.fmk> <out.stl>
 | `FOREMKA_USER_DATA` | `$XDG_CONFIG_HOME/Foremka` / `~/.config/Foremka` | Katalog z `mcp-local.json`. |
 | `FOREMKA_LAUNCHER` | auto (launcher, AppImage, ścieżki systemowe) | Program do uruchomienia. |
 | `FOREMKA_EXTRA_ARGS` | puste | Dodatkowe argumenty launchera. |
+| `FOREMKA_BACKGROUND_FLAGS` | `1` | Dodaje `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, `--disable-background-timer-throttling`, żeby `viewport` nie był opóźniony w tle; `0` wyłącza. |
+| `FOREMKA_CDP_PORT` | brak | Opcjonalny port DevTools (albo `0` = losowy) dla zoomu kamery i marginesu `foremka_camera`; domyślnie wyłączony. |
+| `FOREMKA_DISMISS_WELCOME` | `1` | Domyślne zamykanie ekranu „Witaj w Foremce” i wyboru układu po starcie (`0` wyłącza). |
 | `FOREMKA_MCP_URL` / `FOREMKA_MCP_TOKEN` | brak | Nadpisanie endpointu/tokenu. |
 | `FOREMKA_AUTOSTART` | `1` | Autostart przy pierwszym wywołaniu. |
 | `FOREMKA_START_TIMEOUT_S` | `60` | Czas oczekiwania na edytor. |

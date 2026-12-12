@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import socket
+import subprocess
 import sys
 from pathlib import Path
 
@@ -43,21 +45,65 @@ def closed_port() -> int:
 
 def test_argv_adds_no_sandbox_only_for_desktop_binary(tmp_path: Path) -> None:
     desktop = write_launcher(tmp_path / "foremka-desktop")
-    settings = make_settings(tmp_path, launcher=desktop)
+    settings = make_settings(tmp_path, launcher=desktop, background_flags=False)
     process = ForemkaProcess(settings)
     assert process.argv("a.step") == [str(desktop), "--no-sandbox", "a.step"]
 
     wrapper = write_launcher(tmp_path / "foremkacad")
-    settings = make_settings(tmp_path, launcher=wrapper)
+    settings = make_settings(tmp_path, launcher=wrapper, background_flags=False)
     process = ForemkaProcess(settings)
     assert process.argv() == [str(wrapper)]
 
 
 def test_argv_includes_extra_args(tmp_path: Path) -> None:
     wrapper = write_launcher(tmp_path / "foremkacad")
-    settings = make_settings(tmp_path, launcher=wrapper, extra_args=("--flag", "two words"))
+    settings = make_settings(
+        tmp_path,
+        launcher=wrapper,
+        extra_args=("--flag", "two words"),
+        background_flags=False,
+    )
     process = ForemkaProcess(settings)
     assert process.argv("x.fmk") == [str(wrapper), "--flag", "two words", "x.fmk"]
+
+
+def test_argv_adds_anti_throttling_flags_by_default(tmp_path: Path) -> None:
+    wrapper = write_launcher(tmp_path / "foremkacad")
+    process = ForemkaProcess(make_settings(tmp_path, launcher=wrapper))
+    argv = process.argv()
+    assert argv == [
+        str(wrapper),
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-background-timer-throttling",
+    ]
+
+
+def test_argv_merges_flags_without_duplicates_and_adds_cdp(tmp_path: Path) -> None:
+    wrapper = write_launcher(tmp_path / "foremkacad")
+    settings = make_settings(
+        tmp_path,
+        launcher=wrapper,
+        extra_args=("--disable-renderer-backgrounding", "--custom"),
+        cdp_port=9333,
+    )
+    argv = ForemkaProcess(settings).argv()
+    assert argv == [
+        str(wrapper),
+        "--disable-renderer-backgrounding",
+        "--custom",
+        "--disable-backgrounding-occluded-windows",
+        "--disable-background-timer-throttling",
+        "--remote-debugging-port=9333",
+    ]
+
+
+def test_argv_can_turn_the_flags_off(tmp_path: Path) -> None:
+    wrapper = write_launcher(tmp_path / "foremkacad")
+    process = ForemkaProcess(
+        make_settings(tmp_path, launcher=wrapper, background_flags=False)
+    )
+    assert process.argv() == [str(wrapper)]
 
 
 def test_platform_popen_kwargs_hide_the_posix_session(
@@ -350,6 +396,44 @@ async def test_shutdown_escalates_to_sigkill_when_sigterm_is_blocked(
     assert process.started_pid is None
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+async def test_shutdown_restores_window_state_after_sigkill(tmp_path: Path) -> None:
+    if WINDOWS:  # pragma: no cover - POSIX process groups only
+        pytest.skip("POSIX process groups")
+    launcher = write_launcher(
+        tmp_path / "foremkacad", "#!/bin/sh\ntrap '' TERM\nwhile true; do sleep 1; done\n"
+    )
+    settings = make_settings(tmp_path, launcher=launcher)
+    state_file = settings.user_data_dir / "window-state.json"
+    state_file.parent.mkdir(parents=True, exist_ok=True)
+    original = b'{"width": 1440, "height": 900, "maximized": true}'
+    state_file.write_bytes(original)
+    process = ForemkaProcess(settings)
+    await process.launch()
+    await asyncio.sleep(0.5)
+    try:
+        signal_used = await process.shutdown(timeout_s=0.3, force=True)
+    finally:
+        if process.proc is not None and process.proc.poll() is None:  # pragma: no cover
+            process.proc.kill()
+    assert signal_used == "SIGKILL"
+    assert state_file.read_bytes() == original
+    assert process.last_shutdown["window_state_restored"] is True
+
+
+def test_session_members_finds_a_new_session(tmp_path: Path) -> None:
+    if sys.platform != "linux":  # pragma: no cover - /proc only
+        pytest.skip("Linux /proc session scan")
+    child = subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(30)"],
+        start_new_session=True,
+    )
+    try:
+        assert child.pid in ForemkaProcess._session_members(child.pid)
+    finally:
+        os.killpg(child.pid, signal.SIGKILL)
+        child.wait(timeout=5)
 
 
 async def test_shutdown_escalates_after_timeout_without_force(tmp_path: Path) -> None:

@@ -33,6 +33,34 @@ def _parse_float(name: str, value: str, *, allow_zero: bool = False) -> float:
     return number
 
 
+def _parse_optional_port(name: str, value: str) -> int | None:
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        number = int(text)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer port, got {value!r}") from exc
+    if number < 0 or number > 65535:
+        raise ValueError(f"{name} must be between 0 and 65535, got {value!r}")
+    return number
+
+
+def _debug_port_from_args(args: tuple[str, ...]) -> int | None:
+    for index, argument in enumerate(args):
+        value: str | None = None
+        if argument.startswith("--remote-debugging-port="):
+            value = argument.split("=", 1)[1]
+        elif argument == "--remote-debugging-port" and index + 1 < len(args):
+            value = args[index + 1]
+        if value is not None:
+            try:
+                return int(value)
+            except ValueError:
+                return None
+    return None
+
+
 def _parse_int(name: str, value: str, *, minimum: int) -> int:
     try:
         number = int(value)
@@ -70,6 +98,9 @@ class Settings:
     user_data_dir: Path
     launcher: Path | None
     extra_args: tuple[str, ...]
+    background_flags: bool
+    cdp_port: int | None
+    dismiss_welcome: bool
     mcp_url: str | None
     mcp_token: str | None
     autostart: bool
@@ -94,6 +125,9 @@ class Settings:
         user_data = env.get("FOREMKA_USER_DATA", "").strip()
         launcher_override = env.get("FOREMKA_LAUNCHER", "").strip()
         extra_args = env.get("FOREMKA_EXTRA_ARGS", "").strip()
+        background_flags = env.get("FOREMKA_BACKGROUND_FLAGS", "1")
+        cdp_port = env.get("FOREMKA_CDP_PORT", "").strip()
+        dismiss_welcome = env.get("FOREMKA_DISMISS_WELCOME", "1")
         mcp_url = env.get("FOREMKA_MCP_URL", "").strip() or None
         mcp_token = env.get("FOREMKA_MCP_TOKEN", "").strip() or None
         launch_log = env.get("FOREMKA_LAUNCH_LOG", "").strip()
@@ -108,6 +142,11 @@ class Settings:
         auto_checkpoint_min = env.get("FOREMKA_AUTO_CHECKPOINT_MIN_S", "60")
         wait_long_calls = env.get("FOREMKA_WAIT_LONG_CALLS_S", "600")
 
+        parsed_extra = tuple(shlex.split(extra_args))
+        debug_port = _parse_optional_port("FOREMKA_CDP_PORT", cdp_port)
+        if debug_port is None:
+            debug_port = _debug_port_from_args(parsed_extra)
+
         return cls(
             user_data_dir=(Path(user_data).expanduser() if user_data else detected.user_data_dir),
             launcher=(
@@ -115,7 +154,10 @@ class Settings:
                 if launcher_override
                 else find_launcher()
             ),
-            extra_args=tuple(shlex.split(extra_args)),
+            extra_args=parsed_extra,
+            background_flags=_parse_bool("FOREMKA_BACKGROUND_FLAGS", background_flags),
+            cdp_port=debug_port,
+            dismiss_welcome=_parse_bool("FOREMKA_DISMISS_WELCOME", dismiss_welcome),
             mcp_url=mcp_url,
             mcp_token=mcp_token,
             autostart=_parse_bool("FOREMKA_AUTOSTART", autostart),

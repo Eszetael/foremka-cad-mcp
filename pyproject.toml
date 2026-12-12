@@ -1,6 +1,6 @@
 [project]
 name = "foremka-cad-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "MCP server for Foremka CAD: stdio proxy plus checkpoints, Git diff, release packs, variants, design checks, resources and prompts"
 readme = "README.md"
 license = { text = "MIT" }
@@ -11,6 +11,8 @@ classifiers = [
   "Intended Audience :: Manufacturing",
   "License :: OSI Approved :: MIT License",
   "Operating System :: POSIX :: Linux",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
   "Programming Language :: Python :: 3.12",
   "Topic :: Scientific/Engineering",
 ]
@@ -40,6 +42,7 @@ include = [
   "tests",
   "README.md",
   "README.en.md",
+  "CHANGELOG.md",
   "LICENSE",
   ".gitattributes",
 ]

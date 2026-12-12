@@ -1,4 +1,4 @@
-"""The MCP server: 13 local tools, Foremka's tools, resources and prompts.
+"""The MCP server: 14 local tools, Foremka's tools, resources and prompts.
 
 ``stdout`` carries nothing but MCP JSON-RPC frames; every log line goes to
 ``stderr`` through :class:`RedactingFormatter`.
@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import sys
@@ -42,6 +43,7 @@ INSTRUCTIONS = """This server controls Foremka CAD 0.4.35+ running on this compu
 with a project open). Local tools: foremka_connection (diagnose), foremka_launch (start the program and
 wait for the editor), foremka_open_file (open a .fmk or import STEP/IGES from disk),
 foremka_inspect_fmk (read a .fmk file offline), foremka_shutdown (only for a Foremka this server started),
+foremka_camera (fit/standard view/opt-in zoom),
 foremka_checkpoint / foremka_checkpoints / foremka_restore (safe snapshots), foremka_diff_fmk (offline
 compare), foremka_fmk_extract_mesh (offline STL/GLB, experimental), foremka_release_pack (STEP/3MF/STL/
 FMK/views/report in one folder), foremka_export_variants (parameter family with guaranteed restore) and
@@ -159,6 +161,84 @@ def _with_waited(result: types.CallToolResult, waited_s: float) -> types.CallToo
         structuredContent=redacted,
         isError=result.isError,
     )
+
+
+def _replace_text(result: dict, payload: dict) -> dict:
+    """Return a copy of an upstream result whose first text item is *payload*."""
+    text = json.dumps(redact_value(payload), ensure_ascii=False)
+    content: list = []
+    replaced = False
+    for item in result.get("content") or []:
+        if isinstance(item, dict) and item.get("type") == "text" and not replaced:
+            content.append({**item, "text": text})
+            replaced = True
+        else:
+            content.append(item)
+    if not replaced:
+        content.insert(0, {"type": "text", "text": text})
+    annotation = {**result, "content": content, "structuredContent": redact_value(payload)}
+    return annotation
+
+
+def _first_image(result: dict) -> dict | None:
+    for item in result.get("content") or []:
+        if isinstance(item, dict) and item.get("type") == "image":
+            return item
+    return None
+
+
+def _annotate_viewport(ctx: AppContext, result: dict) -> dict:
+    """Warn when a camera change produced exactly the previous image (throttled frame)."""
+    payload = result_json(result)
+    image = _first_image(result)
+    camera = payload.get("camera")
+    data = image.get("data") if image is not None else None
+    if not payload or not isinstance(data, str) or not data:
+        return result
+    digest = hashlib.sha256(data.encode("ascii", "ignore")).hexdigest()
+    previous = ctx.last_viewport
+    ctx.last_viewport = {"image": digest, "camera": camera, "at": time.monotonic()}
+    if previous is None or previous.get("image") != digest:
+        return result
+    old_camera = json.dumps(previous.get("camera"), sort_keys=True, ensure_ascii=False)
+    new_camera = json.dumps(camera, sort_keys=True, ensure_ascii=False)
+    if old_camera == new_camera:
+        return result
+    payload["staleFrameWarning"] = (
+        "the camera metadata changed but the viewport image is byte-identical to the previous "
+        "one; Chromium may have throttled the unfocused window. Call viewport again, or launch "
+        "Foremka with the default anti-throttling switches (FOREMKA_BACKGROUND_FLAGS=1)."
+    )
+    payload["staleFrame"] = True
+    return _replace_text(result, payload)
+
+
+MESH_FAILURE_MARKERS = (
+    "negative volume element",
+    "negative-volume element",
+    "ujemna objętość elementu",
+    "ujemna objetosc elementu",
+    "negative volume",
+)
+
+
+def _annotate_simulation(result: dict) -> dict:
+    """Add an actionable hint when Foremka's modal mesher rejects the mesh."""
+    payload = result_json(result)
+    if not payload:
+        return result
+    blob = json.dumps(payload, ensure_ascii=False).casefold()
+    if not any(marker in blob for marker in MESH_FAILURE_MARKERS):
+        return result
+    payload["meshPercentHint"] = (
+        "Foremka's modal (FEM) mesher reported a negative-volume element. This is an upstream "
+        "mesher limitation, not a document error: retry simulation solve with a coarser mesh "
+        "(edit_study meshPercent about 5-10) or a finer one (about 1.5-2) and, if it persists, "
+        "replace the problematic union (for example a square stem) or use a local mesh control. "
+        "The minimal reproduction is recorded in docs/KNOWN_ISSUES.md."
+    )
+    payload["upstreamIssue"] = "negative-volume-element"
+    return _replace_text(result, payload)
 
 
 def build_server(
@@ -359,6 +439,10 @@ def build_server(
 
         if name == "status":
             await _absorb(result)
+        elif name == "viewport":
+            result = _annotate_viewport(ctx, result)
+        elif name == "simulation":
+            result = _annotate_simulation(result)
 
         converted = _convert_result(result)
 
