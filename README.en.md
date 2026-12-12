@@ -1,0 +1,44 @@
+# foremka-cad-mcp (English summary)
+
+![Helical planetary gearbox generated via foremka-cad-mcp in Foremka CAD](docs/assets/przekladnia-render.jpg)
+
+![3D PCB rendered from a SPICE netlist: 17 copper traces, 0 ERC/DRC errors, 17 solid bodies](docs/assets/eda-pcb-3d.jpg)
+
+![1.6 m UAV sailplane VLM analysis: L/D 19.91, CL 0.607, 3D lift distribution and wake](docs/assets/uav-aero-vlm.jpg)
+
+![Exploded bevel gear differential: 8 meshing bodies, 40T crown wheel, 12T pinion](docs/assets/dyferencjal-render.jpg)
+
+![10x4.5 NACA 4412 propeller BEMT: 11.15 N static thrust, 64.7% peak efficiency](docs/assets/propeller-bemt.jpg)
+
+![Steel S235 tuning fork modal FEM: 440.4 Hz A4 mode validated against Euler-Bernoulli](docs/assets/modal-fem-3d.jpg)
+
+![5-element 145 MHz Yagi over real ground: SWR 1.000 after NEC-2 optimization, 15.4 dBi](docs/assets/yagi-rf-3d.jpg)
+
+An MCP server for **Foremka CAD** on Linux (Windows/macOS experimental). It proxies
+Foremka's built-in local MCP server unchanged (24 tools) and adds 13 local tools for
+lifecycle, files, checkpoints, offline `.fmk` diff/mesh, release packs, parameter
+variants and deterministic 3D-print checks. It also exposes 6 resources + 1 template,
+8 Polish workflow prompts, completions, elicitation, structured output and logging.
+
+- Install: `uvx --from git+https://github.com/Eszetael/foremka-cad-mcp foremka-cad-mcp`, or `uv sync && uv run foremka-cad-mcp`.
+- Orca: `orca bot tools add "uv --directory <path/to/foremka-cad-mcp> run --frozen foremka-cad-mcp" --name foremka-cad`.
+- Git for CAD: `.gitattributes` maps `*.fmk diff=foremka`; configure
+  `git config diff.foremka.textconv "foremka-cad-mcp fmk textconv"`.
+- Safety: checkpoints are plain `.fmk` copies; restore asks before discarding unsaved
+  work and opens a copy under `restored/`; shutdown only stops a Foremka this server
+  started; tokens are always redacted.
+- No vendor text is bundled: the tool catalogue is fetched live and cached at runtime
+  with mode 0600.
+- Live-verified engineering domains: VLM aerodynamics (UAV L/D 19.91, stability +11.6% MAC),
+  centrifugal rotor hydraulics (Wiesner/Gülich, 56.2% efficiency), progressive FDM PLA
+  fracture (25 steps, 86.28 N peak), exploded bevel differential (8 bodies), BIM house with
+  PN-ISO 9836 areas, parametric L-kitchen with island (90% nesting, PLN costing), propeller
+  BEMT (10x4.5 NACA 4412: 11.15 N static thrust, 64.7% peak efficiency), steel S235
+  tuning-fork modal FEM (440.4 Hz A4, solver validated within 0.12%), and RF Yagi NEC-2
+  optimization (SWR 1.000, 15.4 dBi over ground, F/B 19.8 dB).
+- This is an independent project, not a product of Foremka's author.
+
+The full documentation (Polish, primary) is in [`README.md`](README.md). Licensing
+questions: open an issue in the repository.
+
+Licence: MIT.

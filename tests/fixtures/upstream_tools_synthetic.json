@@ -1,0 +1,281 @@
+{
+  "tools": [
+    {
+      "name": "status",
+      "title": "Editor status",
+      "description": "Synthetic test definition: reports the connected editor, project, bodies and version.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "reference",
+      "title": "Script reference",
+      "description": "Synthetic test definition: returns the scripting reference for a language.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "enum": ["cadquery", "foremka", "addin", "cam", "electronics", "simulation", "drawing", "furniture", "building", "history", "ui"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "run_script",
+      "title": "Run a script",
+      "description": "Synthetic test definition: runs a CadQuery or Foremka script in the open project.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["source"],
+        "properties": {
+          "source": {"type": "string"},
+          "replaces": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "read_model",
+      "title": "Read the model",
+      "description": "Synthetic test definition: returns the project as a script.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "views",
+      "title": "Six views",
+      "description": "Synthetic test definition: renders a labelled six-view sheet.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "viewport",
+      "title": "Viewport screenshot",
+      "description": "Synthetic test definition: returns the current 3D view as an image.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "measure",
+      "title": "Measure bodies",
+      "description": "Synthetic test definition: returns sizes, volumes, areas and masses of bodies.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "body": {"type": "string"},
+          "interference": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "inspect_body",
+      "title": "Inspect a body",
+      "description": "Synthetic test definition: lists the faces and edges of a body.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {"body": {"type": "string"}},
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "get_selection",
+      "title": "Get the selection",
+      "description": "Synthetic test definition: reports what the user selected.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "set_parameter",
+      "title": "Set a parameter",
+      "description": "Synthetic test definition: changes a project parameter expression.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["name", "expression"],
+        "properties": {"name": {"type": "string"}, "expression": {"type": "string"}},
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "delete_parameter",
+      "title": "Delete a parameter",
+      "description": "Synthetic test definition: removes a project parameter.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"type": "string"}},
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "save_project",
+      "title": "Save the project",
+      "description": "Synthetic test definition: saves the project or exports it to a path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "path": {"type": "string"},
+          "overwrite": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "open_project",
+      "title": "Open a project",
+      "description": "Synthetic test definition: switches the editor to a project or a new document.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "new": {"type": "boolean"},
+          "discard": {"type": "boolean"}
+        },
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "undo_last_script",
+      "title": "Undo the last script",
+      "description": "Synthetic test definition: removes the operations of the last script.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "stop_script",
+      "title": "Stop the running script",
+      "description": "Synthetic test definition: cancels the running script.",
+      "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "workspace",
+      "title": "Switch workspace",
+      "description": "Synthetic test definition: shows a different editor workspace.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"type": "string"}},
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "cam",
+      "title": "CAM workspace",
+      "description": "Synthetic test definition: drives the CAM workspace.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {"action": {"type": "string"}},
+        "additionalProperties": true
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "electronics",
+      "title": "Electronics workspace",
+      "description": "Synthetic test definition: drives the electronics workspace.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {"action": {"type": "string"}},
+        "additionalProperties": true
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "simulation",
+      "title": "Simulation workspace",
+      "description": "Synthetic test definition: drives the FEM workspace.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {"action": {"type": "string"}},
+        "additionalProperties": true
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "drawing",
+      "title": "Drawing workspace",
+      "description": "Synthetic test definition: drives the technical drawing workspace.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {"action": {"type": "string"}},
+        "additionalProperties": true
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "furniture",
+      "title": "Furniture workspace",
+      "description": "Synthetic test definition: drives the furniture workspace.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {"action": {"type": "string"}},
+        "additionalProperties": true
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "building",
+      "title": "Building workspace",
+      "description": "Synthetic test definition: drives the building workspace.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {"action": {"type": "string"}},
+        "additionalProperties": true
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    },
+    {
+      "name": "history",
+      "title": "Project history",
+      "description": "Synthetic test definition: lists and edits the operation timeline.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {
+          "action": {"type": "string", "enum": ["list", "get", "edit", "rename", "rollback", "delete", "update_source"]},
+          "operation": {"type": "string"},
+          "params": {"type": "object"},
+          "name": {"type": "string"}
+        },
+        "additionalProperties": false
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": false}
+    },
+    {
+      "name": "ui",
+      "title": "UI automation",
+      "description": "Synthetic test definition: reads and drives the editor UI.",
+      "inputSchema": {
+        "type": "object",
+        "required": ["action"],
+        "properties": {
+          "action": {"type": "string"},
+          "control": {"type": "string"},
+          "value": {"type": ["string", "number", "boolean"]},
+          "key": {"type": "string"}
+        },
+        "additionalProperties": true
+      },
+      "annotations": {"readOnlyHint": false, "destructiveHint": false, "openWorldHint": false}
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+# Readable `git diff` for Foremka .fmk files (see README, "Git dla CAD"):
+#   git config diff.foremka.textconv "foremka-cad-mcp fmk textconv"
+*.fmk diff=foremka
