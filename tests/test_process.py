@@ -423,8 +423,8 @@ async def test_shutdown_restores_window_state_after_sigkill(tmp_path: Path) -> N
 
 
 def test_session_members_finds_a_new_session(tmp_path: Path) -> None:
-    if WINDOWS:  # pragma: no cover - /proc only
-        pytest.skip("/proc session scan")
+    if sys.platform != "linux":  # pragma: no cover - /proc only
+        pytest.skip("Linux /proc session scan")
     child = subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(30)"],
         start_new_session=True,
