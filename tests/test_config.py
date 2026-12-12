@@ -22,6 +22,9 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert settings.user_data_dir == tmp_path / ".config" / "Foremka"
     assert settings.launcher is None
     assert settings.extra_args == ()
+    assert settings.background_flags is True
+    assert settings.cdp_port is None
+    assert settings.dismiss_welcome is True
     assert settings.mcp_url is None
     assert settings.mcp_token is None
     assert settings.autostart is True
@@ -38,6 +41,9 @@ def test_env_overrides(tmp_path: Path) -> None:
         "FOREMKA_USER_DATA": str(tmp_path / "udd"),
         "FOREMKA_LAUNCHER": str(launcher),
         "FOREMKA_EXTRA_ARGS": "--flag 'two words'",
+        "FOREMKA_BACKGROUND_FLAGS": "0",
+        "FOREMKA_CDP_PORT": "9333",
+        "FOREMKA_DISMISS_WELCOME": "false",
         "FOREMKA_MCP_URL": "http://127.0.0.1:1234/api/mcp",
         "FOREMKA_MCP_TOKEN": "fml_x",
         "FOREMKA_AUTOSTART": "no",
@@ -51,6 +57,9 @@ def test_env_overrides(tmp_path: Path) -> None:
     assert settings.user_data_dir == tmp_path / "udd"
     assert settings.launcher == launcher
     assert settings.extra_args == ("--flag", "two words")
+    assert settings.background_flags is False
+    assert settings.cdp_port == 9333
+    assert settings.dismiss_welcome is False
     assert settings.mcp_url == "http://127.0.0.1:1234/api/mcp"
     assert settings.mcp_token == "fml_x"
     assert settings.autostart is False
@@ -155,6 +164,22 @@ def test_default_user_data_dir_uses_home(monkeypatch: pytest.MonkeyPatch, tmp_pa
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     assert config.default_user_data_dir() == Path(tmp_path) / ".config" / "Foremka"
+
+
+def test_debug_port_read_from_extra_args(tmp_path: Path) -> None:
+    settings = Settings.from_env(
+        {
+            "FOREMKA_EXTRA_ARGS": "--remote-debugging-port=9444",
+            "FOREMKA_USER_DATA": str(tmp_path),
+        }
+    )
+    assert settings.cdp_port == 9444
+
+
+def test_invalid_cdp_port_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(ValueError) as excinfo:
+        Settings.from_env({"FOREMKA_CDP_PORT": "nope", "FOREMKA_USER_DATA": str(tmp_path)})
+    assert "FOREMKA_CDP_PORT" in str(excinfo.value)
 
 
 def test_environment_is_not_mutated() -> None:

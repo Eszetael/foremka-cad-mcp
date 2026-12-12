@@ -406,8 +406,90 @@ async def test_shutdown_without_unsaved_changes(settings, fake_foremka: FakeFore
     assert process.force_calls == [False]
 
 
-async def test_shutdown_force_skips_status(settings, fake_foremka: FakeForemka) -> None:
-    fake_foremka.set_json("status", {"connected": True, "unsavedChanges": True})
+async def test_shutdown_force_discards_unsaved_work_first(
+    settings, fake_foremka: FakeForemka
+) -> None:
+    state = {"unsaved": True}
+
+    def status(arguments: dict) -> dict:
+        return {"connected": True, "unsavedChanges": state["unsaved"], "bodies": []}
+
+    def ui(arguments: dict) -> dict:
+        action = arguments.get("action")
+        if action == "state":
+            return {"ok": True, "dialogs": []}
+        if action == "run" and arguments.get("command") == "file.new":
+            return {
+                "ok": True,
+                "dialogs": [
+                    {
+                        "dialog": "d1",
+                        "title": "Nowy projekt",
+                        "controls": [
+                            {"id": "d1.1", "kind": "button", "label": "W nowym oknie"},
+                            {"id": "d1.2", "kind": "button", "label": "Anuluj"},
+                            {
+                                "id": "d1.3",
+                                "kind": "button",
+                                "label": "Utwórz nowy",
+                                "primary": True,
+                            },
+                        ],
+                    }
+                ],
+            }
+        if action == "click" and arguments.get("control") == "d1.3":
+            state["unsaved"] = False
+            return {"ok": True, "dialogs": []}
+        return {"ok": True, "dialogs": []}
+
+    fake_foremka.set_json_callable("status", status)
+    fake_foremka.set_json_callable("ui", ui)
+    process = StubProcess()
+    process.started_pid = 777
+    process.listening = True
+    async with context(settings, process) as ctx:
+        result, payload = await call(ctx, "foremka_shutdown", {"force": True})
+
+    assert result.isError is False
+    assert payload["discarded_unsaved_changes"] == "file.new (Utwórz nowy)"
+    assert payload["shutdown_path"] == "discard_then_sigterm"
+    assert payload["clean_exit"] is True
+    assert process.force_calls == [True]
+    calls = [
+        request["body"]["params"]
+        for request in fake_foremka.requests_for("tools/call")
+        if request["body"]["params"]["name"] == "ui"
+    ]
+    arguments = [call["arguments"] for call in calls]
+    assert {"action": "run", "command": "file.new"} in arguments
+    assert {"action": "click", "control": "d1.3"} in arguments
+
+
+async def test_shutdown_reports_window_state_restore(
+    settings, fake_foremka: FakeForemka, monkeypatch
+) -> None:
+    process = StubProcess()
+    process.started_pid = 777
+    process.listening = True
+
+    async def shutdown(*, timeout_s: float = 15.0, force: bool = False) -> str:
+        process.shutdown_calls += 1
+        process.started_pid = None
+        process.last_shutdown = {"signal": "SIGKILL", "window_state_restored": True}
+        return "SIGKILL"
+
+    monkeypatch.setattr(process, "shutdown", shutdown)
+    async with context(settings, process) as ctx:
+        _, payload = await call(ctx, "foremka_shutdown", {"force": True})
+
+    assert payload["signal"] == "SIGKILL"
+    assert payload["shutdown_path"] == "window_state_restored_after_sigkill"
+    assert payload["window_state_restored"] is True
+
+
+async def test_shutdown_force_without_unsaved_changes(settings, fake_foremka: FakeForemka) -> None:
+    fake_foremka.set_json("status", {"connected": True, "unsavedChanges": False})
     process = StubProcess()
     process.started_pid = 777
     async with context(settings, process) as ctx:
@@ -415,6 +497,8 @@ async def test_shutdown_force_skips_status(settings, fake_foremka: FakeForemka) 
 
     assert result.isError is False
     assert payload["pid"] == 777
+    assert payload["discarded_unsaved_changes"] is None
+    assert payload["shutdown_path"] == "sigterm"
     assert process.shutdown_calls == 1
     assert process.force_calls == [True]
 
@@ -447,6 +531,165 @@ async def test_shutdown_refuses_when_status_times_out(settings) -> None:
     assert process.shutdown_calls == 0
 
 
+async def test_launch_dismisses_the_welcome_dialog(settings, fake_foremka: FakeForemka) -> None:
+    process = StubProcess()
+    process.start_result = (True, False, 4321, 1.5)
+    process.listening = True
+    calls = {"state": 0}
+
+    def ui(arguments: dict) -> dict:
+        if arguments.get("action") == "state":
+            calls["state"] += 1
+            if calls["state"] == 1:
+                return {
+                    "ok": True,
+                    "workspace": "solid",
+                    "dialogs": [
+                        {
+                            "dialog": "d1",
+                            "title": "Witaj w Foremce",
+                            "controls": [
+                                {"id": "d1.1", "kind": "button", "label": "Zamknij", "primary": True}
+                            ],
+                        }
+                    ],
+                }
+            return {"ok": True, "workspace": "solid", "dialogs": []}
+        return {"ok": True, "dialogs": []}
+
+    fake_foremka.set_json_callable("ui", ui)
+    async with context(settings, process) as ctx:
+        _, payload = await call(ctx, "foremka_launch", {})
+
+    assert payload["startup_dialogs"]["dismissed"] == ["Witaj w Foremce"]
+    assert payload["startup_dialogs"]["remaining"] == []
+    clicks = [
+        request
+        for request in fake_foremka.requests_for("tools/call")
+        if request["body"]["params"]["name"] == "ui"
+        and request["body"]["params"]["arguments"].get("action") == "click"
+    ]
+    assert clicks[-1]["body"]["params"]["arguments"]["control"] == "d1.1"
+
+
+async def test_launch_can_leave_the_welcome_dialog(
+    settings, fake_foremka: FakeForemka
+) -> None:
+    process = StubProcess()
+    process.start_result = (False, True, None, 0.0)
+    async with context(settings, process) as ctx:
+        _, payload = await call(ctx, "foremka_launch", {"dismiss_welcome": False})
+    assert "startup_dialogs" not in payload
+
+
+async def test_camera_fit_uses_view_fit_and_reports_the_change(
+    settings, fake_foremka: FakeForemka
+) -> None:
+    cameras = [
+        {"lookingFrom": "iso", "position": [180, 180, 180], "target": [0, 0, 0]},
+        {"lookingFrom": "iso", "position": [85, 85, 85], "target": [0, 0, 0]},
+    ]
+    calls = {"viewport": 0}
+
+    def viewport(arguments: dict) -> dict:
+        camera = cameras[min(calls["viewport"], len(cameras) - 1)]
+        calls["viewport"] += 1
+        return {"ok": True, "camera": camera, "workspace": "solid"}
+
+    def ui(arguments: dict) -> dict:
+        if arguments.get("action") == "state":
+            return {"ok": True, "workspace": "solid", "dialogs": []}
+        return {"ok": True, "ran": arguments.get("command")}
+
+    fake_foremka.set_json_callable("viewport", viewport)
+    fake_foremka.set_json_callable("ui", ui)
+    async with context(settings) as ctx:
+        result, payload = await call(ctx, "foremka_camera", {"action": "fit"})
+
+    assert result.isError is False
+    assert payload["command"] == "view.fit"
+    assert payload["changed"] is True
+    assert payload["camera_after"]["position"] == [85, 85, 85]
+    assert payload["warnings"] == []
+    runs = [
+        request
+        for request in fake_foremka.requests_for("tools/call")
+        if request["body"]["params"]["name"] == "ui"
+        and request["body"]["params"]["arguments"].get("action") == "run"
+    ]
+    assert runs[-1]["body"]["params"]["arguments"]["command"] == "view.fit"
+
+
+async def test_camera_fit_warns_when_the_camera_does_not_move(
+    settings, fake_foremka: FakeForemka
+) -> None:
+    camera = {"lookingFrom": "iso", "position": [1, 2, 3], "target": [0, 0, 0]}
+
+    def viewport(arguments: dict) -> dict:
+        return {"ok": True, "camera": camera, "workspace": "simulation"}
+
+    def ui(arguments: dict) -> dict:
+        if arguments.get("action") == "state":
+            return {"ok": True, "workspace": "simulation", "dialogs": []}
+        return {"ok": True}
+
+    fake_foremka.set_json_callable("viewport", viewport)
+    fake_foremka.set_json_callable("ui", ui)
+    async with context(settings) as ctx:
+        _, payload = await call(ctx, "foremka_camera", {"action": "face", "face": "front"})
+
+    assert payload["changed"] is False
+    assert any("camera did not change" in warning for warning in payload["warnings"])
+
+
+async def test_camera_fit_margin_without_cdp_warns(settings, fake_foremka: FakeForemka) -> None:
+    def ui(arguments: dict) -> dict:
+        if arguments.get("action") == "state":
+            return {"ok": True, "workspace": "solid", "dialogs": []}
+        return {"ok": True}
+
+    fake_foremka.set_json_callable("ui", ui)
+    async with context(settings) as ctx:
+        _, payload = await call(ctx, "foremka_camera", {"action": "fit", "margin": 0.1})
+
+    assert payload["cdp_used"] is False
+    assert any("margin was not applied" in warning for warning in payload["warnings"])
+
+
+async def test_camera_zoom_needs_cdp(settings, fake_foremka: FakeForemka) -> None:
+    async with context(settings) as ctx:
+        result, payload = await call(ctx, "foremka_camera", {"action": "zoom", "zoom": 1.5})
+
+    assert result.isError is True
+    assert payload["error"] == "cdp_not_enabled"
+    assert "FOREMKA_CDP_PORT" in payload["hint"]
+
+
+async def test_camera_zoom_uses_cdp_when_enabled(
+    settings, fake_foremka: FakeForemka, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        local_tools_module, "resolve_port", lambda port, user_data: 9333
+    )
+    calls: list[float] = []
+
+    async def fake_zoom(port: int, factor: float) -> int:
+        calls.append(factor)
+        return 4
+
+    monkeypatch.setattr(local_tools_module, "cdp_zoom", fake_zoom)
+    async with context(settings) as ctx:
+        ctx.settings = make_settings(
+            fake_foremka.user_data_dir, cdp_port=9333
+        )
+        result, payload = await call(ctx, "foremka_camera", {"action": "zoom", "zoom": 1.5})
+
+    assert result.isError is False
+    assert calls == [1.5]
+    assert payload["cdp_used"] is True
+    assert payload["zoom_notches"] == 4
+
+
 # ------------------------------------------------------------ argument strictness
 
 
@@ -456,6 +699,7 @@ async def test_shutdown_refuses_when_status_times_out(settings) -> None:
         "foremka_connection",
         "foremka_launch",
         "foremka_shutdown",
+        "foremka_camera",
         "foremka_open_file",
         "foremka_inspect_fmk",
     ],

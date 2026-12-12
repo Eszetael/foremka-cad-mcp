@@ -29,6 +29,16 @@ POLL_INTERVAL_S = 0.5
 FORWARD_TIMEOUT_S = 15.0
 FORCE_GRACE_S = 5.0
 LOG_TAIL_LINES = 20
+WINDOW_STATE_FILE = "window-state.json"
+
+# Chromium throttles WebGL rendering in unfocused or occluded windows, so the
+# viewport image can lag behind the model.  These switches are the documented
+# Electron/Chromium opt-out; they are merged with FOREMKA_EXTRA_ARGS.
+BACKGROUND_FLAGS = (
+    "--disable-renderer-backgrounding",
+    "--disable-backgrounding-occluded-windows",
+    "--disable-background-timer-throttling",
+)
 
 
 def _platform_popen_kwargs() -> dict[str, object]:
@@ -36,6 +46,13 @@ def _platform_popen_kwargs() -> dict[str, object]:
     if sys.platform == "win32":
         return {}
     return {"start_new_session": True}
+
+
+def _has_debug_port(args: list[str]) -> bool:
+    return any(
+        argument == "--remote-debugging-port" or argument.startswith("--remote-debugging-port=")
+        for argument in args
+    )
 
 
 class LaunchError(Exception):
@@ -54,6 +71,9 @@ class ForemkaProcess:
         self.settings = settings
         self.proc: subprocess.Popen | None = None
         self.lock = asyncio.Lock()
+        # Filled by shutdown(): which signal was used and whether the window
+        # geometry had to be restored after a hard kill.
+        self.last_shutdown: dict[str, object] = {}
 
     # ---------------------------------------------------------------- queries
 
@@ -81,9 +101,24 @@ class ForemkaProcess:
         argv = [str(launcher)]
         if Path(launcher).name == "foremka-desktop":
             argv.append("--no-sandbox")
-        argv.extend(self.settings.extra_args)
+        argv.extend(self._launch_flags())
         argv.extend(str(path) for path in files)
         return argv
+
+    def _launch_flags(self) -> list[str]:
+        """FOREMKA_EXTRA_ARGS first, then the default Chromium switches, without duplicates."""
+        flags: list[str] = list(self.settings.extra_args)
+        if self.settings.background_flags:
+            flags.extend(BACKGROUND_FLAGS)
+        if self.settings.cdp_port is not None and not _has_debug_port(flags):
+            flags.append(f"--remote-debugging-port={self.settings.cdp_port}")
+        seen: set[str] = set()
+        unique: list[str] = []
+        for flag in flags:
+            if flag not in seen:
+                seen.add(flag)
+                unique.append(flag)
+        return unique
 
     # ------------------------------------------------------------ operations
 
@@ -245,48 +280,50 @@ class ForemkaProcess:
             )
         pid = proc.pid
         started = time.monotonic()
+        window_state = self._snapshot_window_state()
         # A confirmation dialog (unsaved changes, a still-running tool) can block SIGTERM
         # delivery indefinitely; force=True keeps the grace short before the hard stop.
         grace_s = min(timeout_s, FORCE_GRACE_S) if force else timeout_s
         if sys.platform == "win32":
-            return await self._shutdown_windows(proc, grace_s, started)
+            return await self._shutdown_windows(proc, grace_s, started, window_state)
         try:
             proc.send_signal(signal.SIGTERM)
         except ProcessLookupError:
             self.proc = None
-            return "SIGTERM"
+            return self._finish_shutdown("SIGTERM", window_state, False)
         while time.monotonic() - started < grace_s:
             if proc.poll() is not None:
                 self.proc = None
-                return "SIGTERM"
+                return self._finish_shutdown("SIGTERM", window_state, False)
             await asyncio.sleep(0.1)
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
+        # The launcher may put the Electron main process into its own process
+        # group, so killpg alone is not enough: kill the group, the main pid and
+        # every process left in the session created for this launch.
+        self._kill_posix_tree(pid, proc)
         for _ in range(50):
             if proc.poll() is not None:
                 break
             await asyncio.sleep(0.1)
         self.proc = None
-        return "SIGKILL"
+        return self._finish_shutdown("SIGKILL", window_state, True)
 
     async def _shutdown_windows(
-        self, proc: subprocess.Popen, grace_s: float, started: float
+        self,
+        proc: subprocess.Popen,
+        grace_s: float,
+        started: float,
+        window_state: tuple[bytes, int] | None,
     ) -> str:
         """Windows has no process groups or SIGKILL: terminate, then kill."""
         try:
             proc.terminate()
         except ProcessLookupError:
             self.proc = None
-            return "SIGTERM"
+            return self._finish_shutdown("SIGTERM", window_state, False)
         while time.monotonic() - started < grace_s:
             if proc.poll() is not None:
                 self.proc = None
-                return "SIGTERM"
+                return self._finish_shutdown("SIGTERM", window_state, False)
             await asyncio.sleep(0.1)
         try:
             proc.kill()
@@ -297,7 +334,86 @@ class ForemkaProcess:
                 break
             await asyncio.sleep(0.1)
         self.proc = None
-        return "SIGKILL"
+        return self._finish_shutdown("SIGKILL", window_state, True)
+
+    def _kill_posix_tree(self, pid: int, proc: subprocess.Popen) -> None:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        for member in self._session_members(pid):
+            if member == os.getpid():
+                continue
+            try:
+                os.kill(member, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                continue
+
+    @staticmethod
+    def _session_members(session_id: int) -> list[int]:
+        """Pids in a POSIX session (Linux ``/proc``); empty elsewhere."""
+        members: list[int] = []
+        proc_root = Path("/proc")
+        if not proc_root.is_dir():
+            return members
+        try:
+            entries = list(proc_root.iterdir())
+        except OSError:
+            return members
+        for entry in entries:
+            if not entry.name.isdigit():
+                continue
+            try:
+                stat = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            fields = stat.rsplit(")", 1)[-1].split()
+            if len(fields) >= 4 and fields[3].isdigit() and int(fields[3]) == session_id:
+                members.append(int(entry.name))
+        return members
+
+    def _finish_shutdown(
+        self,
+        signal_used: str,
+        window_state: tuple[bytes, int] | None,
+        restore: bool,
+    ) -> str:
+        restored = False
+        if restore:
+            restored = self._restore_window_state(window_state)
+        self.last_shutdown = {
+            "signal": signal_used,
+            "window_state_restored": restored,
+        }
+        return signal_used
+
+    def _window_state_path(self) -> Path:
+        return self.settings.user_data_dir / WINDOW_STATE_FILE
+
+    def _snapshot_window_state(self) -> tuple[bytes, int] | None:
+        path = self._window_state_path()
+        try:
+            return path.read_bytes(), path.stat().st_mode
+        except OSError:
+            return None
+
+    def _restore_window_state(self, snapshot: tuple[bytes, int] | None) -> bool:
+        if snapshot is None:
+            return False
+        data, mode = snapshot
+        path = self._window_state_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+            os.chmod(path, mode)
+        except OSError:
+            logger.warning("could not restore %s after the hard shutdown", path, exc_info=True)
+            return False
+        return True
 
     # ----------------------------------------------------------------- helper
 

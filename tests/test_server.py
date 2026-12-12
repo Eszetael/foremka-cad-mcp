@@ -23,6 +23,7 @@ LOCAL_NAMES = {
     "foremka_connection",
     "foremka_launch",
     "foremka_shutdown",
+    "foremka_camera",
     "foremka_open_file",
     "foremka_inspect_fmk",
     "foremka_checkpoint",
@@ -98,11 +99,65 @@ def _capture_notifications(monkeypatch) -> list:
     return captured
 
 
-async def test_list_tools_has_37(settings) -> None:
+async def test_viewport_warns_about_a_stale_frame(settings, fake_foremka: FakeForemka) -> None:
+    from fake_foremka import IMAGE_PNG
+
+    calls = {"count": 0}
+    cameras = [
+        {"position": [180, 180, 180], "target": [0, 0, 0]},
+        {"position": [85, 85, 85], "target": [0, 0, 0]},
+    ]
+
+    def viewport(arguments: dict) -> dict:
+        camera = cameras[min(calls["count"], len(cameras) - 1)]
+        calls["count"] += 1
+        payload = {"ok": True, "camera": camera, "workspace": "solid"}
+        return {
+            "content": [
+                {"type": "text", "text": json.dumps(payload)},
+                {"type": "image", "data": IMAGE_PNG, "mimeType": "image/png"},
+            ]
+        }
+
+    fake_foremka.set_response("viewport", viewport)
+    async with session(settings) as client:
+        first = await client.call_tool("viewport", {})
+        second = await client.call_tool("viewport", {})
+
+    assert (first.structuredContent or {}).get("staleFrameWarning") is None
+    assert second.structuredContent["staleFrame"] is True
+    assert "byte-identical" in second.structuredContent["staleFrameWarning"]
+    assert "staleFrameWarning" in json.loads(second.content[0].text)
+
+
+async def test_simulation_mesh_failure_gets_a_hint(settings, fake_foremka: FakeForemka) -> None:
+    fake_foremka.set_json(
+        "simulation",
+        {"ok": False, "error": "nie udało się zbudować siatki: negative volume element"},
+    )
+    async with session(settings) as client:
+        result = await client.call_tool("simulation", {"action": "solve"})
+
+    assert result.isError is True
+    assert result.structuredContent["upstreamIssue"] == "negative-volume-element"
+    assert "meshPercent" in result.structuredContent["meshPercentHint"]
+    assert "KNOWN_ISSUES" in result.structuredContent["meshPercentHint"]
+
+
+async def test_other_simulation_errors_are_not_annotated(
+    settings, fake_foremka: FakeForemka
+) -> None:
+    fake_foremka.set_json("simulation", {"ok": False, "error": "no support"})
+    async with session(settings) as client:
+        result = await client.call_tool("simulation", {"action": "solve"})
+    assert "meshPercentHint" not in (result.structuredContent or {})
+
+
+async def test_list_tools_has_38(settings) -> None:
     async with session(settings) as client:
         result = await client.list_tools()
     names = {tool.name for tool in result.tools}
-    assert len(result.tools) == 37
+    assert len(result.tools) == 38
     assert LOCAL_NAMES <= names
     assert {"status", "run_script", "save_project", "ui"} <= names
 
@@ -364,7 +419,7 @@ async def test_empty_live_tool_list_keeps_the_bundled_tools(settings, fake_forem
         assert catalog.source == "placeholder"
         assert len(catalog.tools) == 24
         listed = await client.list_tools()
-        assert len(listed.tools) == 37
+        assert len(listed.tools) == 38
 
         # A later non-empty answer is accepted; the empty one did not disable refreshes.
         fake_foremka.extra_tools = snapshot_tools()

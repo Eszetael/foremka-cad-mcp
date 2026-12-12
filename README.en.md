@@ -15,10 +15,11 @@
 ![5-element 145 MHz Yagi over real ground: SWR 1.000 after NEC-2 optimization, 15.4 dBi](docs/assets/yagi-rf-3d.jpg)
 
 An MCP server for **Foremka CAD** on Linux (Windows/macOS experimental). It proxies
-Foremka's built-in local MCP server unchanged (24 tools) and adds 13 local tools for
+Foremka's built-in local MCP server unchanged (24 tools) and adds 14 local tools for
 lifecycle, files, checkpoints, offline `.fmk` diff/mesh, release packs, parameter
-variants and deterministic 3D-print checks. It also exposes 6 resources + 1 template,
-8 Polish workflow prompts, completions, elicitation, structured output and logging.
+variants, deterministic 3D-print checks and camera framing/zoom. It also exposes 6
+resources + 1 template, 8 Polish workflow prompts, completions, elicitation, structured
+output and logging.
 
 - Install: `uvx --from git+https://github.com/Eszetael/foremka-cad-mcp foremka-cad-mcp`, or `uv sync && uv run foremka-cad-mcp`.
 - Orca: `orca bot tools add "uv --directory <path/to/foremka-cad-mcp> run --frozen foremka-cad-mcp" --name foremka-cad`.
@@ -27,6 +28,12 @@ variants and deterministic 3D-print checks. It also exposes 6 resources + 1 temp
 - Safety: checkpoints are plain `.fmk` copies; restore asks before discarding unsaved
   work and opens a copy under `restored/`; shutdown only stops a Foremka this server
   started; tokens are always redacted.
+- Foremka 0.4.35 workarounds: launch adds Chromium's anti-backgrounding switches
+  (`FOREMKA_BACKGROUND_FLAGS=0` disables), closes the welcome/layout screen by default,
+  and `force` shutdown discards through File > New before SIGTERM so the window state
+  survives. Camera zoom and fit margin are opt-in via `FOREMKA_CDP_PORT`.
+- Upstream limitations are listed in `docs/KNOWN_ISSUES.md` (stale frames, view commands
+  ignored in some workspaces, modal-mesher negative-volume errors, sameBoundingBox).
 - No vendor text is bundled: the tool catalogue is fetched live and cached at runtime
   with mode 0600.
 - Live-verified engineering domains: VLM aerodynamics (UAV L/D 19.91, stability +11.6% MAC),

@@ -20,6 +20,8 @@ from typing import Any
 from mcp import types
 
 from .catalog import Catalog
+from .cdp import CdpError, resolve_port
+from .cdp import zoom as cdp_zoom
 from .checkpoints import CheckpointStore
 from .config import Settings
 from .discovery import read_endpoint, settings_file
@@ -40,7 +42,21 @@ logger = logging.getLogger(__name__)
 STATUS_TIMEOUT_S = 10.0
 MAX_FILE_BYTES = 1024**3
 UP_AXIS_VALUES = ("keep", "+Z", "-Z", "+Y", "-Y", "+X", "-X")
+VIEW_FACE_VALUES = (
+    "front",
+    "back",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "top-front-left",
+    "top-front-right",
+)
 MINUS_SIGN = "\u2212"
+
+WELCOME_TITLES = ("witaj w foremce", "welcome to foremka")
+LAYOUT_TITLES = ("wybierz układ interfejsu", "choose interface layout", "choose a layout")
+STARTUP_DIALOG_ATTEMPTS = 5
 
 NOT_RUNNING_MESSAGE = "Foremka CAD is not running. Call foremka_launch (or start Foremka yourself) and retry."
 
@@ -56,6 +72,7 @@ class AppContext:
     mailbox: LateResultMailbox | None = None
     checkpoints: CheckpointStore | None = None
     last_auto_checkpoint: float | None = None
+    last_viewport: dict | None = None
     refresh_catalog: Callable[[], Awaitable[None]] | None = None
 
 
@@ -174,6 +191,14 @@ LOCAL_TOOL_DEFS: list[types.Tool] = [
                         "(same rules as foremka_open_file)"
                     ),
                 },
+                "dismiss_welcome": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": (
+                        "After the editor is ready, close Foremka's startup/welcome dialog when it "
+                        "is open (it covers the workspace). Never closes other dialogs."
+                    ),
+                },
             },
             "additionalProperties": False,
         },
@@ -191,8 +216,11 @@ LOCAL_TOOL_DEFS: list[types.Tool] = [
         description=(
             "Quit the Foremka CAD program, but only when this MCP server started it. Refuses "
             "when the user's own Foremka session is running, and refuses to quit with unsaved "
-            "changes unless force is true (the user must have agreed; unsaved work is then only "
-            "recoverable from Foremka's crash-recovery prompt)."
+            "changes unless force is true (the user must have agreed: the open document is "
+            "then replaced with a new empty one, so unsaved changes are lost). With force it "
+            "discards through Foremka's own File > New flow so the app can exit cleanly and "
+            "keep its window geometry; a hard kill restores the saved window-state.json "
+            "afterwards."
         ),
         inputSchema={
             "type": "object",
@@ -210,6 +238,59 @@ LOCAL_TOOL_DEFS: list[types.Tool] = [
         },
         outputSchema=OUTPUT_SCHEMA,
         annotations=_annotations(readOnlyHint=False, destructiveHint=True, openWorldHint=False),
+    ),
+    types.Tool(
+        name="foremka_camera",
+        title="Frame or zoom the 3D view",
+        description=(
+            "Move the editor camera without touching the model: fit the whole model (optionally "
+            "with a margin), jump to a standard view, or zoom by a factor. Fit and standard views "
+            "use Foremka's own view commands. Zoom and fit margin use Chromium mouse-wheel events "
+            "and therefore need the opt-in DevTools port (FOREMKA_CDP_PORT=...); without it they "
+            "return cdp_not_enabled with a hint. Foremka 0.4.35 ignores view commands in some "
+            "workspaces (notably simulation); the result reports when the camera did not change."
+        ),
+        inputSchema={
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["fit", "face", "home", "zoom"],
+                    "default": "fit",
+                    "description": "fit the model, look at a standard face, reset to home, or zoom",
+                },
+                "face": {
+                    "type": "string",
+                    "enum": list(VIEW_FACE_VALUES),
+                    "description": "action=face: which standard view to use",
+                },
+                "margin": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 0.45,
+                    "default": 0,
+                    "description": (
+                        "action=fit: extra space around the model as a fraction of the frame "
+                        "(needs FOREMKA_CDP_PORT because Foremka's fit has no margin option)"
+                    ),
+                },
+                "zoom": {
+                    "type": "number",
+                    "minimum": 0.1,
+                    "maximum": 20,
+                    "default": 1.2,
+                    "description": (
+                        "action=zoom: factor, >1 zooms in and <1 zooms out (needs FOREMKA_CDP_PORT)"
+                    ),
+                },
+                "tab": {"type": "string", "description": "Editor tab from status"},
+            },
+            "additionalProperties": False,
+        },
+        outputSchema=OUTPUT_SCHEMA,
+        annotations=_annotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+        ),
     ),
     types.Tool(
         name="foremka_open_file",
@@ -581,6 +662,123 @@ async def _escape(ctx: AppContext) -> None:
         logger.debug("could not close the import panel with Escape", exc_info=True)
 
 
+# ------------------------------------------------------------ startup dialogs
+
+
+def _dialog_title(dialog: dict) -> str:
+    title = dialog.get("title")
+    return title if isinstance(title, str) else ""
+
+
+def _startup_dialog_kind(dialog: dict) -> str | None:
+    title = _dialog_title(dialog).casefold()
+    if any(marker in title for marker in WELCOME_TITLES):
+        return "welcome"
+    if any(marker in title for marker in LAYOUT_TITLES):
+        return "layout"
+    return None
+
+
+def _close_button(dialog: dict) -> dict | None:
+    for control in _controls(dialog):
+        if control.get("kind") != "button":
+            continue
+        label = control.get("label")
+        if isinstance(label, str) and label.casefold().strip() in {"zamknij", "close"}:
+            return control
+    return _primary_control(dialog)
+
+
+async def _dismiss_startup_dialogs(ctx: AppContext) -> dict:
+    """Close Foremka's own start screen / layout chooser while leaving real prompts alone."""
+    dismissed: list[str] = []
+    try:
+        for _ in range(STARTUP_DIALOG_ATTEMPTS):
+            state = await _ui(ctx, "state")
+            layout: tuple[str, dict] | None = None
+            welcome: tuple[str, dict] | None = None
+            for dialog in _ui_state_dialogs(state):
+                kind = _startup_dialog_kind(dialog)
+                if kind == "layout" and layout is None:
+                    layout = (kind, dialog)
+                elif kind == "welcome" and welcome is None:
+                    welcome = (kind, dialog)
+            target = layout or welcome
+            if target is None:
+                if dismissed:
+                    # Closing the layout chooser can reveal the welcome screen a moment later.
+                    await asyncio.sleep(0.3)
+                    continue
+                break
+            kind, dialog = target
+            title = _dialog_title(dialog) or kind
+            if kind == "layout":
+                # Escape cancels the chooser and keeps the current/default layout;
+                # clicking a primary button would choose a layout for the user.
+                await _ui(ctx, "key", key="Escape")
+            else:
+                button = _close_button(dialog)
+                control_id = button.get("id") if button is not None else None
+                if isinstance(control_id, str) and control_id:
+                    await _ui(ctx, "click", control=control_id)
+                else:
+                    await _ui(ctx, "key", key="Escape")
+            dismissed.append(title)
+            await asyncio.sleep(0.2)
+        final = await _ui(ctx, "state")
+        remaining = [
+            _dialog_title(dialog)
+            for dialog in _ui_state_dialogs(final)
+            if _startup_dialog_kind(dialog) is not None
+        ]
+        return {"dismissed": dismissed, "remaining": remaining}
+    except (ToolError, UpstreamError, TimeoutError) as exc:
+        logger.warning("could not dismiss the Foremka start screen: %s", exc)
+        return {"dismissed": dismissed, "remaining": [], "error": exc.message if hasattr(exc, "message") else str(exc)}
+
+
+# --------------------------------------------------------------- camera/view
+
+
+def _camera_of(payload: dict) -> dict | None:
+    camera = payload.get("camera")
+    return camera if isinstance(camera, dict) else None
+
+
+async def _viewport_payload(ctx: AppContext, tab: str | None, timeout_s: float = 15.0) -> dict:
+    params: dict[str, Any] = {}
+    if tab:
+        params["tab"] = tab
+    async with asyncio.timeout(timeout_s):
+        return result_json(await ctx.upstream.call_tool("viewport", params))
+
+
+def _camera_signature(camera: dict | None) -> str:
+    return json.dumps(camera, sort_keys=True, ensure_ascii=False) if camera else ""
+
+
+def _cdp_port(ctx: AppContext) -> int | None:
+    try:
+        return resolve_port(ctx.settings.cdp_port, ctx.settings.user_data_dir)
+    except CdpError as exc:
+        raise ToolError("cdp_not_enabled", exc.message) from exc
+
+
+async def _run_camera_command(ctx: AppContext, action: str, face: str | None, tab: str | None) -> str:
+    params: dict[str, Any] = {"action": "run"}
+    if action == "fit":
+        params["command"] = "view.fit"
+    elif action == "home":
+        params["command"] = "view.home"
+    else:
+        params["command"] = f"view.face.{face}"
+    if tab:
+        params["tab"] = tab
+    await _ui(ctx, "run", **{key: value for key, value in params.items() if key != "action"})
+    command = params["command"]
+    return command
+
+
 # -------------------------------------------------------------------- handlers
 
 
@@ -590,9 +788,10 @@ async def _handle_connection(ctx: AppContext, arguments: dict) -> types.CallTool
 
 
 async def _handle_launch(ctx: AppContext, arguments: dict) -> types.CallToolResult:
-    _reject_unknown(arguments, {"wait", "timeout_s", "file"})
+    _reject_unknown(arguments, {"wait", "timeout_s", "file", "dismiss_welcome"})
     wait = _as_bool(arguments, "wait", True)
     timeout_s = _as_number(arguments, "timeout_s", 60, 5, 300)
+    dismiss_welcome = _as_bool(arguments, "dismiss_welcome", ctx.settings.dismiss_welcome)
     file_value = arguments.get("file")
     file_path = _validate_openable(file_value) if file_value is not None else None
 
@@ -617,6 +816,8 @@ async def _handle_launch(ctx: AppContext, arguments: dict) -> types.CallToolResu
     connection = await _connection_payload(ctx)
     payload["connection"] = connection
     payload["ready"] = bool(connection.get("editor_connected"))
+    if payload["ready"] and dismiss_welcome:
+        payload["startup_dialogs"] = await _dismiss_startup_dialogs(ctx)
     if payload["ready"] and ctx.refresh_catalog is not None:
         # A launch is the moment the live catalogue becomes available; refresh it now so
         # clients see real definitions (source "live") instead of waiting for the next call.
@@ -638,6 +839,8 @@ async def _handle_launch(ctx: AppContext, arguments: dict) -> types.CallToolResu
             connection = await _connection_payload(ctx)
             payload["connection"] = connection
             payload["ready"] = bool(connection.get("editor_connected"))
+            if payload["ready"] and dismiss_welcome:
+                payload["startup_dialogs"] = await _dismiss_startup_dialogs(ctx)
             if not payload["ready"]:
                 raise ToolError(
                     "foremka_start_timeout",
@@ -675,9 +878,9 @@ async def _handle_shutdown(ctx: AppContext, arguments: dict) -> types.CallToolRe
             "not_started_by_this_server",
             "Foremka CAD was not started by this server, so it will not be shut down.",
         )
+    listening = await asyncio.to_thread(ctx.process.backend_listening)
+    status = await _status_snapshot(ctx) if listening else None
     if not force:
-        listening = await asyncio.to_thread(ctx.process.backend_listening)
-        status = await _status_snapshot(ctx) if listening else None
         if listening and status is None:
             raise ToolError(
                 "foremka_timeout",
@@ -700,18 +903,128 @@ async def _handle_shutdown(ctx: AppContext, arguments: dict) -> types.CallToolRe
                     hint="save_project first, or pass force=true after the user agreed",
                 )
             force = True
+    discard_path = None
+    if force and status is not None and status.get("unsavedChanges"):
+        discard_path = await _discard_unsaved_changes(ctx)
     started = time.monotonic()
     signal_used = await ctx.process.shutdown(force=force)
     waited = time.monotonic() - started
+    shutdown_info = getattr(ctx.process, "last_shutdown", None) or {}
+    restored = bool(shutdown_info.get("window_state_restored"))
+    if signal_used == "SIGTERM" and discard_path is not None:
+        shutdown_path = "discard_then_sigterm"
+    elif signal_used == "SIGTERM":
+        shutdown_path = "sigterm"
+    elif restored:
+        shutdown_path = "window_state_restored_after_sigkill"
+    else:
+        shutdown_path = "sigkill"
     return ok(
         {
             "ok": True,
             "stopped": True,
             "pid": pid,
             "signal": signal_used,
+            "shutdown_path": shutdown_path,
+            "clean_exit": signal_used == "SIGTERM",
+            "discarded_unsaved_changes": discard_path,
+            "window_state_restored": restored,
             "waited_s": round(waited, 3),
         }
     )
+
+
+NEW_PROJECT_TITLES = ("nowy projekt", "new project")
+
+# Buttons that create the new document. "W nowym oknie" opens another window
+# instead of discarding the current document, so it is not a match.
+CREATE_NEW_LABELS = ("utwórz nowy", "utworz nowy", "create new")
+DISCARD_LABELS = (
+    "nie zapisuj",
+    "nie zapisuj zmian",
+    "odrzuć",
+    "odrzuc",
+    "bez zapisu",
+    "don't save",
+    "dont save",
+    "discard",
+)
+
+
+def _find_dialog_titled(state: dict, titles: tuple[str, ...]) -> dict | None:
+    for dialog in _ui_state_dialogs(state):
+        title = _dialog_title(dialog).casefold()
+        if any(marker in title for marker in titles):
+            return dialog
+    return None
+
+
+def _control_by_label(
+    dialog: dict, labels: tuple[str, ...], *, primary: bool | None = None
+) -> dict | None:
+    for control in _controls(dialog):
+        if control.get("kind") != "button":
+            continue
+        if primary is True and control.get("primary") is not True:
+            continue
+        label = control.get("label")
+        if not isinstance(label, str):
+            continue
+        folded = label.casefold()
+        if any(marker in folded for marker in labels):
+            return control
+    return None
+
+
+async def _discard_unsaved_changes(ctx: AppContext) -> str | None:
+    """Replace the changed document with a new one through Foremka's own File > New flow.
+
+    ``open_project(new, discard)`` blocks the MCP bridge behind a native confirmation
+    (the exact bug this workaround targets), while ``ui run file.new`` returns the
+    dialog and its primary "Utwórz nowy" button discards an unsaved project without
+    a beforeunload prompt. Saving a copy with ``save_project(path=...)`` does not
+    clear ``unsavedChanges``, so it is not an alternative.
+    """
+    try:
+        for _ in range(2):
+            state = await _ui(ctx, "state")
+            dialog = _find_dialog_titled(state, NEW_PROJECT_TITLES)
+            if dialog is None:
+                state = await _ui(ctx, "run", command="file.new")
+                dialog = _find_dialog_titled(state, NEW_PROJECT_TITLES)
+            if dialog is None:
+                return None
+            create = _control_by_label(dialog, CREATE_NEW_LABELS, primary=True)
+            if create is None:
+                create = _control_by_label(dialog, CREATE_NEW_LABELS)
+            control_id = create.get("id") if create is not None else None
+            if not isinstance(control_id, str) or not control_id:
+                return None
+            await _ui(ctx, "click", control=control_id)
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                status = await _status_snapshot(ctx, timeout_s=2.0)
+                if status is not None and not status.get("unsavedChanges"):
+                    return "file.new (Utwórz nowy)"
+                # A saved project may ask "save changes?" here; choose discard if offered.
+                try:
+                    current = await _ui(ctx, "state")
+                except (ToolError, UpstreamError, TimeoutError):
+                    current = {}
+                save_dialog = _find_dialog_titled(
+                    current, ("zapisać", "save changes", "niezapisane")
+                )
+                if save_dialog is not None:
+                    discard = _control_by_label(save_dialog, DISCARD_LABELS)
+                    discard_id = discard.get("id") if discard is not None else None
+                    if isinstance(discard_id, str) and discard_id:
+                        await _ui(ctx, "click", control=discard_id)
+                await asyncio.sleep(0.2)
+            return None
+    except (ToolError, UpstreamError, TimeoutError):
+        logger.warning("could not discard unsaved changes through file.new", exc_info=True)
+        return None
+    return None
 
 
 async def _handle_open_file(ctx: AppContext, arguments: dict) -> types.CallToolResult:
@@ -881,6 +1194,99 @@ async def _open_model(
         raise
 
 
+async def _handle_camera(ctx: AppContext, arguments: dict) -> types.CallToolResult:
+    _reject_unknown(arguments, {"action", "face", "margin", "zoom", "tab"})
+    action = _as_str(arguments, "action", "fit") or "fit"
+    if action not in {"fit", "face", "home", "zoom"}:
+        raise InvalidArguments("action must be one of fit, face, home, zoom")
+    face = _as_str(arguments, "face", "front") or "front"
+    if action == "face" and face not in VIEW_FACE_VALUES:
+        raise InvalidArguments(f"face must be one of {', '.join(VIEW_FACE_VALUES)}")
+    margin = _as_number(arguments, "margin", 0.0, 0, 0.45)
+    zoom_factor = _as_number(arguments, "zoom", 1.2, 0.1, 20)
+    tab = _as_str(arguments, "tab")
+    if tab == "":
+        tab = None
+
+    await _ensure_running(ctx)
+    try:
+        before = await _viewport_payload(ctx, tab)
+    except (UpstreamError, TimeoutError):
+        before = {}
+    camera_before = _camera_of(before)
+    state = await _ui(ctx, "state", **({"tab": tab} if tab else {}))
+    workspace = state.get("workspace") if isinstance(state.get("workspace"), str) else None
+
+    command: str | None = None
+    notches = 0
+    cdp_used = False
+    warnings: list[str] = []
+    if action == "zoom":
+        port = _cdp_port(ctx)
+        if port is None:
+            raise ToolError(
+                "cdp_not_enabled",
+                "Camera zoom by a factor needs the DevTools connection, which is off by default.",
+                hint=(
+                    "restart Foremka with FOREMKA_CDP_PORT=<free port> (or add "
+                    "--remote-debugging-port=<free port> to FOREMKA_EXTRA_ARGS), then relaunch it "
+                    "through foremka_launch; use action=fit/face without DevTools"
+                ),
+            )
+        try:
+            notches = await cdp_zoom(port, zoom_factor)
+            cdp_used = True
+        except CdpError as exc:
+            raise ToolError("cdp_unavailable", exc.message) from exc
+        await asyncio.sleep(0.4)
+    else:
+        command = await _run_camera_command(ctx, action, None if action != "face" else face, tab)
+        if action == "fit" and margin > 0:
+            port = _cdp_port(ctx)
+            if port is None:
+                warnings.append(
+                    "margin was not applied: Foremka's view.fit has no margin option and "
+                    "FOREMKA_CDP_PORT is not set"
+                )
+            else:
+                try:
+                    notches = await cdp_zoom(port, 1.0 + margin * 2.0)
+                    cdp_used = True
+                except CdpError as exc:
+                    warnings.append(f"margin was not applied: {exc}")
+        await asyncio.sleep(0.4)
+
+    try:
+        after = await _viewport_payload(ctx, tab)
+    except (UpstreamError, TimeoutError):
+        after = {}
+    camera_after = _camera_of(after)
+    changed = _camera_signature(camera_before) != _camera_signature(camera_after)
+    if action != "zoom" and camera_before and camera_after and not changed:
+        warnings.append(
+            "the camera did not change: Foremka 0.4.35 ignores view commands in some "
+            f"workspaces (current: {workspace or 'unknown'}); switch with the workspace tool "
+            "or call viewport to see what the editor shows"
+        )
+    payload: dict[str, Any] = {
+        "ok": True,
+        "action": action,
+        "command": command,
+        "workspace": workspace,
+        "camera_before": camera_before,
+        "camera_after": camera_after,
+        "changed": changed,
+        "cdp_used": cdp_used,
+        "zoom_notches": notches,
+        "warnings": warnings,
+    }
+    if action == "fit":
+        payload["margin"] = margin
+    if action == "face":
+        payload["face"] = face
+    return ok(payload)
+
+
 async def _handle_inspect_fmk(ctx: AppContext, arguments: dict) -> types.CallToolResult:
     _reject_unknown(arguments, {"path", "max_features"})
     path_value = arguments.get("path")
@@ -902,6 +1308,7 @@ LOCAL_HANDLERS: dict[str, Handler] = {
     "foremka_connection": _handle_connection,
     "foremka_launch": _handle_launch,
     "foremka_shutdown": _handle_shutdown,
+    "foremka_camera": _handle_camera,
     "foremka_open_file": _handle_open_file,
     "foremka_inspect_fmk": _handle_inspect_fmk,
 }
