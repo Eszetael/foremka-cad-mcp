@@ -290,6 +290,8 @@ uv run python scripts/smoke_stdio.py
 uv build
 ```
 
+Wydania to GitHub Releases z kołem i sdist (`dist/*.whl`, `dist/*.tar.gz`) dołączonymi do tagu; pakiet nie jest publikowany w PyPI.
+
 `scripts/snapshot_upstream.py` odświeża wyłącznie runtime cache (`0600`); `--out` zapisuje lokalny JSON na wyraźne życzenie i nie należy go commitować bez zgody autora Foremki.
 
 ## Licencja

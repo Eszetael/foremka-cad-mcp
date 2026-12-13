@@ -21,6 +21,11 @@ Documentation and packaging cleanup; no behaviour changes.
 
 ### Changed
 
+- Release workflow publishes only to GitHub Releases: the `publish` job for PyPI is
+  gone, the build job still runs on `v*` tags, and a release job attaches the wheel
+  and sdist to the tag's GitHub release (creating it with notes from the matching
+  CHANGELOG section, or `gh release upload --clobber` over an existing one).
+  `workflow_dispatch` with a `tag` input can attach files to an existing release.
 - Docs: README language switch, intro block with the `uvx` one-liner and section
   links, merged gallery layout, trademark note, and corrected data-directory claim
   (only `mcp-local.json` is read; the single write is the restored

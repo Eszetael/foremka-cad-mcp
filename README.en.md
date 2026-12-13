@@ -56,6 +56,8 @@ output and logging.
   BEMT (10x4.5 NACA 4412: 11.15 N static thrust, 64.7% peak efficiency), steel S235
   tuning-fork modal FEM (440.4 Hz A4, solver validated within 0.12%), and RF Yagi NEC-2
   optimization (SWR 1.000, 15.4 dBi over ground, F/B 19.8 dB).
+- Releases are GitHub Releases: the wheel and sdist are attached to the tag, and nothing
+  is published to PyPI.
 - This is an independent project, not a product of Foremka's author.
 
 The full documentation (Polish, primary) is in [`README.md`](README.md). Licensing
