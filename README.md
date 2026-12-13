@@ -1,8 +1,18 @@
 # foremka-cad-mcp
 
-**Sterowanie Foremka CAD z każdego agenta AI** — przez oficjalny MCP, z checkpointami, diffem `.fmk` w gicie, paczkami wydawniczymi i kontrolą projektu pod druk 3D.
+**Polski** · [English](README.en.md)
+
+**Sterowanie Foremka CAD z każdego agenta AI** — przez protokół MCP (Model Context Protocol), z checkpointami, diffem `.fmk` w gicie, paczkami wydawniczymi i kontrolą projektu pod druk 3D.
 
 ![Przekładnia planetarna o zębach skośnych wygenerowana przez foremka-cad-mcp w Foremka CAD](docs/assets/przekladnia-render.jpg)
+
+To niezależny serwer MCP działający po stdio: przekazuje bez zmian 24 narzędzia Foremki i dokłada własne 14 (cykl życia programu, pliki, checkpointy, offline'owy diff i mesh `.fmk`, paczki wydawnicze, warianty parametrów, kontrole pod druk 3D). Nie zastępuje wbudowanego serwera MCP Foremki ani nie zmienia jej instalacji.
+
+```bash
+uvx --from git+https://github.com/Eszetael/foremka-cad-mcp foremka-cad-mcp
+```
+
+Szczegóły: [Jak to działa](#jak-to-działa) · [Szybki start](#szybki-start).
 
 ## Przykłady wygenerowane na żywo przez MCP
 
@@ -20,9 +30,9 @@ Wszystkie poniższe modele, rendery i arkusze rysunkowe zostały zbudowane i zwe
 |---|---|---|
 | ![Dwutarczowa przekładnia cykloidalna 11:1](docs/assets/cykloidalna-render.jpg) | ![Rama spawana 3D ze spoinami pachwinowymi i listą cięć](docs/assets/rama-spawana.jpg) | ![Ścieżki narzędzia CNC 2,5D w półfabrykacie aluminiowym](docs/assets/cam-cnc.jpg) |
 
-| Elektronika 3D: dwustronne PCB z netlisty SPICE (17 brył 3D, 0 błędów ERC/DRC) | | |
-|---|---|---|
-| ![Dwustronna płytka PCB wyrenderowana w 3D: laminat FR4, miedź, otwory, kondensator, LED i rezystory](docs/assets/eda-pcb-3d.jpg) | | |
+| Elektronika 3D: dwustronne PCB z netlisty SPICE (17 brył 3D, 0 błędów ERC/DRC) | Kuchnia parametryczna L + wyspa (nesting 90%, kosztorys PLN) |
+|---|---|
+| ![Dwustronna płytka PCB wyrenderowana w 3D: laminat FR4, miedź, otwory, kondensator, LED i rezystory](docs/assets/eda-pcb-3d.jpg) | ![Zabudowa kuchenna L z wyspą, słupkami AGD i blatami dębowymi](docs/assets/kuchnia-meble-3d.jpg) |
 
 | UAV szybowiec 1,6 m — aerodynamika VLM (`L/D 19,91`) | Wirnik pompy odśrodkowej + hydraulika (`η 56,2%`) | Progresywne pękanie FDM PLA (`86,28 N`) |
 |---|---|---|
@@ -32,13 +42,12 @@ Wszystkie poniższe modele, rendery i arkusze rysunkowe zostały zbudowane i zwe
 |---|---|---|
 | ![Mechanizm różnicowy stożkowy w widoku rozstrzelonym](docs/assets/dyferencjal-render.jpg) | ![Dom dwukondygnacyjny 3D — działka, taras, balkon, dach 32°](docs/assets/budynek-bim-3d.jpg) | ![Rzut parteru 1:50 z zestawieniem powierzchni PN-ISO 9836](docs/assets/budynek-rzut.jpg) |
 
-| Kuchnia parametryczna L + wyspa (nesting 90%, kosztorys PLN) | | |
-|---|---|---|
-| ![Zabudowa kuchenna L z wyspą, słupkami AGD i blatami dębowymi](docs/assets/kuchnia-meble-3d.jpg) | | |
-
 | Śmigło 10×4,5 NACA 4412 — BEMT (`T 11,15 N`) | Kamerton S235 — modal FEM (`440,4 Hz`) | Yagi 5-el. 145 MHz — NEC-2 (`SWR 1,000`) |
 |---|---|---|
 | ![Śmigło 10×4,5 NACA 4412 — 2 łopaty, BEMT w zawisie i w locie](docs/assets/propeller-bemt.jpg) | ![Kamerton stalowy S235 — mod A4 440,4 Hz i walidacja solvera](docs/assets/modal-fem-3d.jpg) | ![Antena Yagi 5-elementowa 145 MHz nad gruntem — NEC-2](docs/assets/yagi-rf-3d.jpg) |
+
+<details>
+<summary>Szczegóły i liczby z 19 przykładów</summary>
 
 - **Przekładnia planetarna (wyżej):** 6 zazębionych brył o zębach skośnych 15° (`planetary_gear` + `color` + `move`), weryfikacja luzu międzyzębnego `measure(interference=…)` = `0,0666 mm` bez kolizji.
 - **Dyfuzor turbinowy (80 operacji):** 3-przekrojowy skręcony `loft` (kwadrat → ośmiokąt → koło, `twist: 20°`), 4 żebra w szyku biegunowym, 4 otwory pogłębiane M6, 6 otworów kołnierzowych i modelowany gwint zewnętrzny **M42 × 4,5**; offline'owa ekstrakcja `foremka_fmk_extract_mesh` → binarny STL (10 120 trójkątów).
@@ -60,6 +69,8 @@ Wszystkie poniższe modele, rendery i arkusze rysunkowe zostały zbudowane i zwe
 - **Kamerton stalowy S235 — modal FEM (`simulation`):** widełki `6×8 mm`, mod przeciwfazowy w płaszczyźnie `f = 440,4 Hz` (A4, +1,5 centa) po strojeniu długości widełek `106,7 → 95,2 mm`; solver zweryfikowany na wsporniku utwierdzonym względem Eulera-Bernoulliego: `440,85 Hz` vs `440,3 Hz` (+0,12%).
 - **Antena Yagi 5-elementowa 145 MHz — NEC-2 + `antenna_optimize`:** `10 m` nad rzeczywistym gruntem, impedancja `46,6 + j0,2 Ω` (SWR 1,07) → `50,0 + j0,01 Ω` (SWR `1,000`) w 46 ewaluacjach; zysk `15,4 dBi` nad gruntem, `F/B = 19,8 dB`, `SWR ≤ 1,31` w paśmie 143–147 MHz (`1,26` / `1,30` na krańcach).
 
+</details>
+
 ## Co to daje?
 
 1. **Wszystkie 24 narzędzia Foremki** (`run_script`, `measure`, `views`, `save_project`, `history`, `cam`, `ui`, …) przez stdio MCP, z autostartem, rotacją tokenu i zmianą portu.
@@ -78,11 +89,11 @@ flowchart LR
     C -- SSE bridge --> G[okno edytora]
 ```
 
-Serwer nie dotyka instalacji Foremki ani plików w `~/.config/Foremka` poza odczytem `mcp-local.json`. Nie zawiera tekstów producenta: katalog 24 narzędzi jest pobierany z działającej Foremki i zapisywany w pamięci podręcznej użytkownika (tryb `0600`).
+Serwer nie zmienia instalacji Foremki. Z katalogu danych użytkownika (`~/.config/Foremka`) czyta wyłącznie `mcp-local.json` (port i token); jedyny zapis to `window-state.json`, odtwarzany z kopii zrobionej tuż przed wymuszonym twardym zamknięciem (`foremka_shutdown(force=true)`), żeby zachować geometrię okna. Nie zawiera tekstów producenta: katalog 24 narzędzi jest pobierany z działającej Foremki i zapisywany w pamięci podręcznej użytkownika (tryb `0600`).
 
 ## Wbudowany serwer Foremki vs ten proxy
 
-| | Wbudowany HTTP MCP Foremki | foremka-cad-mcp |
+| Cecha | Wbudowany HTTP MCP Foremki | foremka-cad-mcp |
 |---|---|---|
 | Narzędzia modelowania | 24 | 24 (przekazane bez zmian) |
 | Start/stop programu, otwieranie plików | — | ✅ |
@@ -254,6 +265,8 @@ CI uruchamia testy offline na wszystkich trzech systemach; testy na żywym GUI s
 ## FAQ
 
 **Czy to oficjalny dodatek Foremki?** Nie. To niezależny projekt; Foremka CAD jest produktem jej autora. Łączymy się wyłącznie przez publiczny, lokalny kontrakt MCP.
+
+**Do kogo należą nazwy „Foremka" i „Foremka CAD"?** Do autora programu. Ten projekt jest niezależny i niepowiązany z autorem Foremki; używamy tych nazw tylko po to, by powiedzieć, z jakim programem współpracujemy.
 
 **Czy potrzebuję Foremki uruchomionej?** Tak — narzędzia modelują w prawdziwym edytorze. Serwer potrafi ją uruchomić (`foremka_launch`), ale nie ma trybu headless.
 
