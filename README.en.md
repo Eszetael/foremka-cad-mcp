@@ -57,7 +57,7 @@ output and logging.
   tuning-fork modal FEM (440.4 Hz A4, solver validated within 0.12%), and RF Yagi NEC-2
   optimization (SWR 1.000, 15.4 dBi over ground, F/B 19.8 dB).
 - Releases are GitHub Releases: the wheel and sdist are attached to the tag, and nothing
-  is published to PyPI.
+  is published to PyPI. The CHANGELOG and the release notes taken from it are in Polish.
 - This is an independent project, not a product of Foremka's author.
 
 The full documentation (Polish, primary) is in [`README.md`](README.md). Licensing
