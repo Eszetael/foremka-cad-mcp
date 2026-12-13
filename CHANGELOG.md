@@ -22,6 +22,7 @@ Porządki w dokumentacji i pakowaniu; bez zmian w działaniu.
 
 ### Zmienione
 
+- `LICENSE`: właścicielem praw autorskich jest nazwa projektu (`foremka-cad-mcp`), a nie „Foremka CAD”.
 - Workflow wydania publikuje wyłącznie w GitHub Releases: zadanie `publish` do PyPI zniknęło,
   zadanie budowania nadal działa na tagach `v*`, a zadanie wydania dołącza paczki wheel
   i sdist do wydania w GitHubie dla danego tagu (tworzy je z notatkami z odpowiedniej sekcji
