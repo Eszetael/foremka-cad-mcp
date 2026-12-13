@@ -261,7 +261,7 @@ foremka-cad-mcp fmk mesh <plik.fmk> <out.stl>
 - **Windows** — eksperymentalny: `%APPDATA%\Foremka`, `%LOCALAPPDATA%\Programs\Foremka\Foremka.exe`, wersja przenośna (`portable.txt` → `data`, port 47626). Zgłaszaj problemy.
 - **macOS** — eksperymentalny: `~/Library/Application Support/Foremka`, `/Applications/Foremka.app`.
 
-CI uruchamia testy bez sieci na wszystkich trzech systemach; testy na działającej Foremce uruchamia się lokalnie.
+CI uruchamia testy bez Foremki (z atrapą jej serwera) na wszystkich trzech systemach; testy na działającej Foremce uruchamia się lokalnie.
 
 ## FAQ
 
@@ -271,7 +271,7 @@ CI uruchamia testy bez sieci na wszystkich trzech systemach; testy na działają
 
 **Czy potrzebuję Foremki uruchomionej?** Tak — narzędzia modelują w prawdziwym edytorze. Serwer potrafi ją uruchomić (`foremka_launch`), ale nie ma trybu pracy bez okna.
 
-**Czy mogę używać kilku klientów naraz?** Tak, ale współdzielą sesję edytora. Autocheckpointy chronią dokument; wyniki `stillRunning` są przechwytywane przez lokalną nakładkę, żeby nie ginęły.
+**Czy mogę używać kilku klientów naraz?** Tak, ale współdzielą sesję edytora. Autocheckpointy chronią dokument; wyniki `stillRunning` są przechwytywane przez lokalną skrzynkę wyników w nakładce, żeby nie ginęły.
 
 **Dlaczego porównanie `.fmk` nie pokazuje danych binarnych?** Domyślnie porównujemy operacje, bryły i parametry; `include_blobs=true` dodaje skróty danych binarnych.
 
