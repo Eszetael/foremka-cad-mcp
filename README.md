@@ -266,7 +266,7 @@ CI uruchamia testy offline na wszystkich trzech systemach; testy na żywym GUI s
 
 **Czy to oficjalny dodatek Foremki?** Nie. To niezależny projekt; Foremka CAD jest produktem jej autora. Łączymy się wyłącznie przez publiczny, lokalny kontrakt MCP.
 
-**Do kogo należą nazwy „Foremka" i „Foremka CAD"?** Do autora programu. Ten projekt jest niezależny i niepowiązany z autorem Foremki; używamy tych nazw tylko po to, by powiedzieć, z jakim programem współpracujemy.
+**Do kogo należą nazwy „Foremka” i „Foremka CAD”?** Do autora programu. Ten projekt jest niezależny i niepowiązany z autorem Foremki; używamy tych nazw tylko po to, by powiedzieć, z jakim programem współpracujemy.
 
 **Czy potrzebuję Foremki uruchomionej?** Tak — narzędzia modelują w prawdziwym edytorze. Serwer potrafi ją uruchomić (`foremka_launch`), ale nie ma trybu headless.
 
