@@ -14,10 +14,25 @@ wydawnicze, warianty, kontrole projektowe i pełny protokół MCP (zasoby, promp
 4. Przed ryzykowną operacją zrób `foremka_checkpoint`.
 5. Gotową część zapisz przez `save_project` albo wyślij paczką `foremka_release_pack`.
 
+## Sterowanie programem
+
+- `foremka_connection` — diagnostyka bez uruchamiania: czy Foremka jest zainstalowana i
+  działa, gdzie leży `mcp-local.json`, na jakim porcie, jaki projekt jest otwarty i czy ma
+  niezapisane zmiany.
+- `foremka_launch` — uruchamia Foremkę i czeka na połączenie edytora. Domyślnie zamyka
+  ekran „Witaj w Foremce” (`dismiss_welcome=false` wyłącza) i dodaje przełączniki
+  anty-throttling Chromium, żeby `viewport` nie był opóźniony w tle
+  (`FOREMKA_BACKGROUND_FLAGS=0` wyłącza).
+- `foremka_open_file` — otwiera `.fmk` albo importuje STEP/IGES do działającego edytora;
+  zastępuje bieżący dokument, a niezapisane zmiany porzuca tylko z `discard=true`.
+- `foremka_camera` — dopasowanie modelu i standardowe widoki poleceniami Foremki; zoom
+  i margines dopasowania wymagają opcjonalnego portu DevTools `FOREMKA_CDP_PORT`.
+
 ## Zasady bezpieczeństwa
 
-- Serwer **nigdy** nie zmienia plików instalacji Foremki ani `~/.config/Foremka` poza
-  odczytem `mcp-local.json`.
+- Serwer nie zmienia instalacji Foremki. Z `~/.config/Foremka` czyta wyłącznie
+  `mcp-local.json`; jedyny zapis to odtworzenie `window-state.json` z kopii zrobionej
+  przed wymuszonym zamknięciem.
 - Checkpoint to zwykła kopia `.fmk`; nie zmienia dokumentu ani celu zapisu.
 - `foremka_restore` pyta o zgodę, jeśli projekt ma niezapisane zmiany, i zawsze otwiera
   **kopię** w podkatalogu `restored/`.

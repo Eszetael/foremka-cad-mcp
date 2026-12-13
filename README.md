@@ -242,6 +242,7 @@ foremka-cad-mcp fmk mesh <plik.fmk> <out.stl>
 | `FOREMKA_BACKGROUND_FLAGS` | `1` | Dodaje `--disable-renderer-backgrounding`, `--disable-backgrounding-occluded-windows`, `--disable-background-timer-throttling`, żeby `viewport` nie był opóźniony w tle; `0` wyłącza. |
 | `FOREMKA_CDP_PORT` | brak | Opcjonalny port DevTools (albo `0` = losowy) dla zoomu kamery i marginesu `foremka_camera`; domyślnie wyłączony. |
 | `FOREMKA_DISMISS_WELCOME` | `1` | Domyślne zamykanie ekranu „Witaj w Foremce” i wyboru układu po starcie (`0` wyłącza). |
+| `FOREMKA_LAUNCH_LOG` | `$XDG_STATE_HOME/foremka-cad-mcp/foremka.log` | Plik, do którego trafia `stdout`/`stderr` Foremki uruchomionej przez serwer; jego ostatnie linie (po redakcji tokenu) wracają w wynikach błędów startu i otwierania pliku. |
 | `FOREMKA_MCP_URL` / `FOREMKA_MCP_TOKEN` | brak | Nadpisanie endpointu/tokenu. |
 | `FOREMKA_AUTOSTART` | `1` | Autostart przy pierwszym wywołaniu. |
 | `FOREMKA_START_TIMEOUT_S` | `60` | Czas oczekiwania na edytor. |

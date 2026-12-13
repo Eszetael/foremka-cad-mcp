@@ -2,6 +2,35 @@
 
 All notable changes to `foremka-cad-mcp` are recorded here.
 
+## Unreleased
+
+Documentation and packaging cleanup; no behaviour changes.
+
+### Added
+
+- `FOREMKA_LAUNCH_LOG` in the README environment table with its real default
+  (`$XDG_STATE_HOME/foremka-cad-mcp/foremka.log`, i.e. `foremka.log` next to the
+  checkpoint store) and meaning: it receives Foremka's stdout/stderr, and its last lines
+  (token redacted) come back in launch and file-open error results.
+- `Programming Language :: Python :: 3.13` classifier, because CI tests Python 3.13,
+  and `authors = [{ name = "Eszetael" }]` (GitHub handle only, no email).
+- The `foremka://guide/pl` resource mentions `foremka_connection` (diagnostics),
+  `foremka_launch` (starts Foremka, closes the welcome screen, anti-throttling
+  switches), `foremka_open_file`, and `foremka_camera` (fit/standard views; zoom and
+  fit margin need the optional `FOREMKA_CDP_PORT`).
+
+### Changed
+
+- Docs: README language switch, intro block with the `uvx` one-liner and section
+  links, merged gallery layout, trademark note, and corrected data-directory claim
+  (only `mcp-local.json` is read; the single write is the restored
+  `window-state.json`). GitHub repository topics added.
+
+### Fixed
+
+- CHANGELOG: the 0.2.0 entry was dated 2026-12-01 but the release was published on
+  2026-12-12.
+
 ## 0.2.1 - 2026-12-12
 
 Fixes found during live testing against Foremka CAD 0.4.35.
@@ -43,7 +72,7 @@ Fixes found during live testing against Foremka CAD 0.4.35.
 
 - Version bumped to 0.2.1.
 
-## 0.2.0 - 2026-12-01
+## 0.2.0 - 2026-12-12
 
 Initial public release.
 
