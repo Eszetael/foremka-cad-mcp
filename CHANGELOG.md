@@ -23,9 +23,9 @@ Porządki w dokumentacji i pakowaniu; bez zmian w działaniu.
 ### Zmienione
 
 - Workflow wydania publikuje wyłącznie w GitHub Releases: zadanie `publish` do PyPI zniknęło,
-  zadanie budowania nadal działa na tagach `v*`, a zadanie wydania dołącza koło i sdist do
-  wydania w GitHubie dla danego tagu (tworzy je z notatkami z odpowiedniej sekcji CHANGELOG
-  albo dokłada pliki przez `gh release upload --clobber` do istniejącego wydania).
+  zadanie budowania nadal działa na tagach `v*`, a zadanie wydania dołącza paczki wheel
+  i sdist do wydania w GitHubie dla danego tagu (tworzy je z notatkami z odpowiedniej sekcji
+  CHANGELOG albo dokłada pliki przez `gh release upload --clobber` do istniejącego wydania).
   `workflow_dispatch` z wejściem `tag` potrafi dołączyć pliki do istniejącego wydania.
 - Dokumentacja: przełącznik języka w README, blok wstępu z jednolinijkowcem `uvx` i linkami
   do sekcji, scalony układ galerii, notka o znakach towarowych i poprawione zdanie o katalogu
@@ -71,7 +71,7 @@ w `docs/KNOWN_ISSUES.md`.
   gotowy. Domyślnie włączone; `dismiss_welcome=false` albo `FOREMKA_DISMISS_WELCOME=0`
   wyłącza.
 - Zoom kamery i margines dopasowania: Foremka 0.4.35 nie ma API zoomu, a `view.fit` kadruje
-  luźno; polecenia `ui run view.*` są ignorowane w workspace symulacji. Dlatego
+  luźno; polecenia `ui run view.*` są ignorowane w przestrzeni roboczej symulacji. Dlatego
   `foremka_camera` porównuje metadane kamery przed poleceniem i po nim i ostrzega, gdy nic
   się nie zmieniło, a zoom o współczynnik realizuje zdarzeniem kółka myszy przez opcjonalny
   port DevTools (`FOREMKA_CDP_PORT`, domyślnie wyłączony); bez niego zwraca
